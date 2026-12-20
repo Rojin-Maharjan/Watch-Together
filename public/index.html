@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watch Together</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #1a1322;
+    --panel: #251b31;
+    --line: #3a2d4a;
+    --text: #f3ece3;
+    --muted: #a898b8;
+    --beam: #f4b860;
+    --beam-ink: #2a1a05;
+    --ok: #7fd1a5;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 15px/1.5 "DM Sans", system-ui, sans-serif;
+  }
+  h1, h2 { font-family: "Fraunces", Georgia, serif; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  button, input { font: inherit; color: inherit; }
+  button {
+    background: var(--beam); color: var(--beam-ink); border: 0; border-radius: var(--radius);
+    padding: 10px 16px; font-weight: 600; cursor: pointer;
+  }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  button:hover { filter: brightness(1.08); }
+  :focus-visible { outline: 2px solid var(--beam); outline-offset: 2px; }
+  input[type=text], input[type=url] {
+    width: 100%; background: var(--bg); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 10px 12px;
+  }
+  .hidden { display: none !important; }
+
+  /* Lobby */
+  #lobby { min-height: 100%; display: grid; place-items: center; padding: 24px; }
+  .lobby-card { width: min(440px, 100%); }
+  .lobby-card h1 { font-size: 40px; line-height: 1.1; margin-bottom: 8px; }
+  .lobby-card p { color: var(--muted); margin: 0 0 28px; }
+  .row { display: flex; gap: 8px; }
+  .divider { margin: 20px 0; color: var(--muted); font-size: 13px; }
+
+  /* Room */
+  #room { height: 100%; display: grid; grid-template-columns: 1fr 340px; grid-template-rows: auto 1fr; }
+  header {
+    grid-column: 1 / -1; display: flex; align-items: center; gap: 14px;
+    padding: 12px 18px; border-bottom: 1px solid var(--line);
+  }
+  header h2 { font-size: 20px; margin-right: auto; }
+  .peers { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: var(--ok); }
+  #stage { position: relative; background: #000; display: grid; place-items: center; min-height: 0; }
+  #stage video, #stage #yt { width: 100%; height: 100%; max-height: 100%; background: #000; }
+  #empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--muted); }
+  #toast {
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+    background: var(--panel); border: 1px solid var(--line); padding: 8px 14px; border-radius: var(--radius); z-index: 5;
+  }
+  aside { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .block { padding: 16px; border-bottom: 1px solid var(--line); }
+  .block h3 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .tabs button { flex: 1; padding: 7px 4px; font-size: 13px; background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .tabs button[aria-selected=true] { background: var(--beam); color: var(--beam-ink); border-color: var(--beam); }
+  .hint { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
+  #chat { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 16px; }
+  #log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+  .msg { max-width: 85%; padding: 7px 11px; border-radius: 12px; background: var(--bg); align-self: flex-start; word-wrap: break-word; }
+  .msg.me { background: var(--beam); color: var(--beam-ink); align-self: flex-end; }
+  .msg.sys { background: none; color: var(--muted); font-size: 12.5px; align-self: center; }
+
+  @media (max-width: 800px) {
+    #room { grid-template-columns: 1fr; grid-template-rows: auto 40vh 1fr; }
+    aside { border-left: 0; border-top: 1px solid var(--line); overflow-y: auto; }
+  }
+</style>
+</head>
+<body>
+
+<section id="lobby">
+  <div class="lobby-card">
+    <h1>Same movie, same second.</h1>
+    <p>Each of you plays the video on your own device. Only play, pause and seek are shared, so there is nothing to lag.</p>
+    <button id="create" style="width:100%">Start a room</button>
+    <div class="divider">or join one with a code</div>
+    <form class="row" id="joinForm">
+      <input type="text" id="code" placeholder="Room code" autocomplete="off" aria-label="Room code">
+      <button class="ghost" type="submit">Join</button>
+    </form>
+  </div>
+</section>
+
+<section id="room" class="hidden">
+  <header>
+    <h2>Watch Together</h2>
+    <span class="peers"><span class="dot" id="dot"></span><span id="peers">Just you</span></span>
+    <button class="ghost" id="copy">Copy invite link</button>
+  </header>
+
+  <div id="stage">
+    <div id="empty"><div><h2 style="color:var(--text);margin-bottom:6px">Pick something to watch</h2>Choose a source on the right. Your partner's screen updates the moment you do.</div></div>
+    <video id="video" class="hidden" controls playsinline></video>
+    <div id="yt" class="hidden"></div>
+    <div id="toast" class="hidden"></div>
+  </div>
+
+  <aside>
+    <div class="block">
+      <h3>What are you watching?</h3>
+      <div class="tabs" role="tablist">
+        <button role="tab" aria-selected="true" data-tab="file">My file</button>
+        <button role="tab" aria-selected="false" data-tab="url">Video link</button>
+        <button role="tab" aria-selected="false" data-tab="yt">YouTube</button>
+      </div>
+      <div id="tab-file">
+        <input type="file" id="fileInput" accept="video/*,.mkv">
+        <p class="hint">Both of you pick the same file from your own computers. Nothing gets uploaded.</p>
+      </div>
+      <div id="tab-url" class="hidden">
+        <div class="row"><input type="url" id="urlInput" placeholder="https://…/movie.mp4 or .m3u8"><button id="urlGo">Load</button></div>
+        <p class="hint">Works with direct .mp4, .webm or .m3u8 links.</p>
+      </div>
+      <div id="tab-yt" class="hidden">
+        <div class="row"><input type="text" id="ytInput" placeholder="Paste a YouTube link"><button id="ytGo">Load</button></div>
+      </div>
+      <div id="needFile" class="hidden">
+        <p class="hint" style="color:var(--beam)" id="needFileText"></p>
+        <input type="file" id="needFileInput" accept="video/*,.mkv">
+      </div>
+    </div>
+    <div id="chat">
+      <h3 style="margin:0 0 10px;font-size:14px">Chat</h3>
+      <div id="log"></div>
+      <form class="row" id="chatForm">
+        <input type="text" id="chatInput" placeholder="Say something" autocomplete="off" aria-label="Message">
+        <button type="submit">Send</button>
+      </form>
+    </div>
+  </aside>
+</section>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const socket = io();
+
+/* ---------- clock sync ---------- */
+let offset = 0; // serverTime - clientTime
+async function syncClock() {
+  let best = null;
+  for (let i = 0; i < 6; i++) {
+    const t0 = Date.now();
+    const st = await new Promise((r) => socket.emit("timesync", null, r));
+    const t1 = Date.now();
+    const rtt = t1 - t0;
+    if (!best || rtt < best.rtt) best = { rtt, off: st - (t0 + t1) / 2 };
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  offset = best.off;
+}
+const now = () => Date.now() + offset;
+
+/* ---------- lobby ---------- */
+let room = null;
+const randomCode = () => Math.random().toString(36).slice(2, 7);
+$("create").onclick = () => enter(randomCode());
+$("joinForm").onsubmit = (e) => { e.preventDefault(); const c = $("code").value.trim().toLowerCase(); if (c) enter(c); };
+if (location.hash.length > 1) enter(location.hash.slice(1));
+
+async function enter(code) {
+  room = code;
+  location.hash = code;
+  $("lobby").classList.add("hidden");
+  $("room").classList.remove("hidden");
+  await syncClock();
+  socket.emit("join", code, ({ state }) => {
+    last = state.source ? state : null;
+    if (state.source) loadSource(state.source);
+  });
+  setInterval(syncClock, 60000);
+}
+$("copy").onclick = async () => {
+  await navigator.clipboard.writeText(location.href);
+  toast("Invite link copied");
+};
+socket.on("peers", (n) => {
+  $("peers").textContent = n > 1 ? "Together" : "Just you";
+  $("dot").classList.toggle("on", n > 1);
+});
+
+/* ---------- tabs ---------- */
+document.querySelectorAll(".tabs button").forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll(".tabs button").forEach((x) => x.setAttribute("aria-selected", x === b));
+    ["file", "url", "yt"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+  };
+});
+
+/* ---------- players (one small interface, two implementations) ---------- */
+let player = null;
+let applying = false;
+let last = null; // last known shared state: {playing, time, at}
+
+function html5Player(video) {
+  video.onplay = () => local();
+  video.onpause = () => local();
+  video.onseeked = () => local();
+  return {
+    play: () => video.play().catch(() => toast("Your browser blocked autoplay. Press play once.")),
+    pause: () => video.pause(),
+    seek: (t) => { video.currentTime = t; },
+    time: () => video.currentTime,
+    playing: () => !video.paused,
+  };
+}
+
+let ytApiReady = null;
+function loadYtApi() {
+  if (ytApiReady) return ytApiReady;
+  ytApiReady = new Promise((res) => {
+    window.onYouTubeIframeAPIReady = res;
+    const s = document.createElement("script");
+    s.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(s);
+  });
+  return ytApiReady;
+}
+async function ytPlayer(id) {
+  await loadYtApi();
+  $("yt").outerHTML = '<div id="yt"></div>';
+  return new Promise((resolve) => {
+    let lastT = 0, lastAt = Date.now();
+    const p = new YT.Player("yt", {
+      videoId: id, width: "100%", height: "100%", playerVars: { rel: 0, playsinline: 1 },
+      events: {
+        onReady: () => resolve(api),
+        onStateChange: (e) => { if (e.data === 1 || e.data === 2) local(); },
+      },
+    });
+    // YouTube has no "seeked" event, so watch for time jumps.
+    setInterval(() => {
+      if (!p.getCurrentTime) return;
+      const t = p.getCurrentTime();
+      const expected = lastT + (p.getPlayerState() === 1 ? (Date.now() - lastAt) / 1000 : 0);
+      if (Math.abs(t - expected) > 1.5) local();
+      lastT = t; lastAt = Date.now();
+    }, 500);
+    const api = {
+      play: () => p.playVideo(),
+      pause: () => p.pauseVideo(),
+      seek: (t) => p.seekTo(t, true),
+      time: () => p.getCurrentTime(),
+      playing: () => p.getPlayerState() === 1,
+    };
+  });
+}
+
+/* ---------- loading sources ---------- */
+let currentFileName = null;
+async function loadSource(src, file) {
+  $("needFile").classList.add("hidden");
+  $("empty").classList.add("hidden");
+  const video = $("video");
+  video.classList.add("hidden");
+  $("yt").classList.add("hidden");
+  player = null;
+
+  if (src.type === "yt") {
+    $("yt").classList.remove("hidden");
+    player = await ytPlayer(src.id);
+  } else {
+    if (src.type === "file") {
+      if (!file) {
+        $("empty").classList.remove("hidden");
+        $("needFileText").textContent = `Your partner is watching "${src.name}". Pick the same file to join.`;
+        $("needFile").classList.remove("hidden");
+        return;
+      }
+      video.src = URL.createObjectURL(file);
+    } else if (/\.m3u8(\?|$)/i.test(src.url) && window.Hls && Hls.isSupported()) {
+      const hls = new Hls(); hls.loadSource(src.url); hls.attachMedia(video);
+    } else {
+      video.src = src.url;
+    }
+    video.classList.remove("hidden");
+    player = html5Player(video);
+    await new Promise((r) => { video.onloadedmetadata = r; setTimeout(r, 4000); });
+  }
+  if (last) applyRemote(last);
+}
+
+function publish(src, file) {
+  last = { playing: false, time: 0, at: now() };
+  socket.emit("source", src);
+  loadSource(src, file);
+}
+$("fileInput").onchange = (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  publish({ type: "file", name: f.name }, f);
+};
+$("needFileInput").onchange = (e) => {
+  const f = e.target.files[0]; if (f) loadSource({ type: "file", name: f.name }, f);
+};
+$("urlGo").onclick = () => { const u = $("urlInput").value.trim(); if (u) publish({ type: "url", url: u }); };
+$("ytGo").onclick = () => {
+  const m = $("ytInput").value.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/);
+  if (m) publish({ type: "yt", id: m[1] }); else toast("That doesn't look like a YouTube link");
+};
+
+/* ---------- the sync logic ---------- */
+const expected = () => (last.playing ? last.time + (now() - last.at) / 1000 : last.time);
+
+function local() {               // something happened on MY player
+  if (applying || !player) return;
+  const st = { playing: player.playing(), time: player.time() };
+  last = { ...st, at: now() };
+  socket.emit("state", st);
+}
+
+function applyRemote(st) {       // something happened on THEIR player
+  last = st;
+  if (!player) return;
+  applying = true;
+  const target = expected();
+  if (Math.abs(player.time() - target) > 0.3) player.seek(target);
+  if (st.playing && !player.playing()) player.play();
+  if (!st.playing && player.playing()) player.pause();
+  setTimeout(() => (applying = false), 700);
+}
+
+socket.on("state", applyRemote);
+socket.on("source", ({ source, state }) => { last = state; loadSource(source); chat("Partner picked: " + (source.name || source.url || "a YouTube video"), "sys"); });
+
+// Gentle drift correction every 2.5s while playing.
+setInterval(() => {
+  if (!player || !last || !last.playing || applying) return;
+  const drift = player.time() - expected();
+  if (Math.abs(drift) > 0.7) {
+    applying = true; player.seek(expected());
+    setTimeout(() => (applying = false), 700);
+  }
+}, 2500);
+
+/* ---------- chat + toast ---------- */
+function chat(text, who) {
+  const d = document.createElement("div");
+  d.className = "msg " + who; d.textContent = text;
+  $("log").appendChild(d); $("log").scrollTop = 1e9;
+}
+$("chatForm").onsubmit = (e) => {
+  e.preventDefault();
+  const t = $("chatInput").value.trim(); if (!t) return;
+  socket.emit("chat", t); chat(t, "me"); $("chatInput").value = "";
+};
+socket.on("chat", (t) => chat(t, "them"));
+let toastTimer;
+function toast(t) {
+  const el = $("toast"); el.textContent = t; el.classList.remove("hidden");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add("hidden"), 3000);
+}
+</script>
+</body>
+</html>
